@@ -17,7 +17,7 @@ def show(n, title, human, data=None):
 
 sb = Sandbox(":memory:")
 n = seed(sb)
-if not AS_JSON: print(f"Sandbox demo — seeded {n} demo memories.")
+if not AS_JSON: print(f"DEMO (throwaway, in-memory) — seeded {n} demo memories. Your real playbook is untouched.")
 steps["seeded"] = n
 
 agent = sb.create_agent("Codex", layers=["giving", "doing", "correcting"], days=7)

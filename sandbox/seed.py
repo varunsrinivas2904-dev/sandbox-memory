@@ -1,6 +1,5 @@
-"""Fictional demo user seed. No real personal data."""
-def seed(sb):
-    data = [
+"""Fictional demo user seed. No real personal data. DEMO only — real profile lives in profile.py."""
+DATA = [
         ("giving","fact","Product designer in Bengaluru, works on agent tooling",1),
         ("giving","rule","never show family stuff to Codex",1),
         ("giving","rule","budget cap 2000 rupees for auto purchases",1),
@@ -15,8 +14,11 @@ def seed(sb):
         ("delegating","rule","always review before sending email or spending",1),
         ("giving","relationship","Chethan mentioned Bangalore move, not talked in 5 weeks",1),
         ("giving","decision","deciding whether to apply to Figma intern role this week",1),
-    ]
-    for layer, mtype, content, direction in data:
+]
+DEMO_CONTENTS = [c for _,_,c,_ in DATA]
+
+def seed(sb):
+    for layer, mtype, content, direction in DATA:
         sb.add_event(layer, "seed", content, mtype=mtype, direction=direction,
                      strength=2 if mtype == "preference" else 1, provenance="told")
-    return len(data)
+    return len(DATA)

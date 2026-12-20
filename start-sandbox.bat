@@ -1,29 +1,26 @@
 @echo off
 setlocal EnableExtensions
-title Sandbox
-rem Run Sandbox as-is, no update check. Double-click.
+title Sandbox - real playbook
+rem Double-click: first run creates your REAL playbook and seeds your profile.
+rem Every run after: shows The Calls from real data. No demo, no operated UI.
 cd /d "%~dp0"
-if not exist demo.py (
+if not exist sandbox\cli.py (
   echo Sandbox files not found next to this .bat.
   echo Run update-and-run.bat first - it downloads everything.
   pause
   exit /b 1
 )
-echo Running demo...
-echo ------------------------------------------------------------
-python demo.py
+python -m sandbox.cli setup
 if errorlevel 1 (
   echo.
-  echo Demo failed. Is Python installed? Get it from https://www.python.org/downloads/
+  echo Failed. Is Python installed? Get it from https://www.python.org/downloads/
   echo During install, tick "Add python.exe to PATH".
   pause
   exit /b 1
 )
 echo.
-echo ------------------------------------------------------------
-echo The Calls:
-python -m sandbox.cli seed >nul
-python -m sandbox.cli calls
-echo.
+echo Hotkeys: double-click start-hotkeys.bat  ^(Ctrl+Shift+S/W/F/R^)
+echo Agents:  python -m sandbox.cli mcp-config Codex   ^(see MCP.md^)
+echo Server:  python -m sandbox.cli serve   ^(http://127.0.0.1:3077/health^)
 pause
 endlocal

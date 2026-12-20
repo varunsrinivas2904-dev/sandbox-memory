@@ -5,16 +5,19 @@ voice phrases, defaults, receipts. Everyone else stores what you said;
 Sandbox stores what you **did** — six action layers: giving, doing, reacting,
 correcting, living, delegating.
 
-Local-first MVP v1. Python 3.10+ stdlib only. No paid services, no secrets in code.
+Local-first, real-use v0.2. Python 3.10+ stdlib only. No paid services, no secrets in code.
 
 ## Run (one step)
 
-**Windows, no extracting, no git:** save
-[`update-and-run.bat`](https://raw.githubusercontent.com/varunsrinivas2904-dev/sandbox-memory/main/update-and-run.bat)
-once (right-click → Save link as), then double-click it forever. It downloads
-the latest main from GitHub, extracts over itself preserving your local
-`sandbox.db`, and runs the demo + The Calls. `start-sandbox.bat` just runs
-without updating.
+**Windows, no extracting, no git:** double-click `update-and-run.bat`
+forever. It downloads the latest main from GitHub, extracts over itself
+preserving your local `sandbox.db`, sets up your **real playbook** on
+first run (demo rows migrated out), and shows The Calls from real data.
+
+- `start-sandbox.bat` — real playbook + Calls, no update check.
+- `start-hotkeys.bat` — installs free pynput once, then Ctrl+Shift+S
+  freeze · W why · F forget that · R spoken rule, live anywhere.
+- `demo.bat` — labelled DEMO, throwaway in-memory, real data untouched.
 
 Everywhere else:
 
@@ -27,12 +30,13 @@ Human output by default; add `--json` to demo/CLI for machine output.
 Server + CLI:
 
 ```bash
-python3 -m sandbox.cli seed
-python3 -m sandbox.cli agent Codex giving,doing,correcting 7   # narrow key, read-only, 7 days
-python3 -m sandbox.cli serve                                    # http://127.0.0.1:3077 REST + POST /mcp
-python3 -m sandbox.cli calls
+python3 -m sandbox.cli setup     # real profile + The Calls (idempotent)
+python3 -m sandbox.cli reply yes # score today's Calls, hit-rate persists
+python3 -m sandbox.cli mcp-config Codex   # scoped key + paste-ready MCP config
+python3 -m sandbox.cli serve     # http://127.0.0.1:3077/health, local only
 python3 -m sandbox.cli say "Sandbox, freeze money"
-python3 -m sandbox.cli hotkeys   # optional: pip install pynput (free)
+python3 -m sandbox.cli correct "no, not that: headline larger"
+python3 -m sandbox.cli hotkeys   # Ctrl+Shift+S/W/F/R (pynput, free)
 python3 -m unittest discover -s tests -v
 ```
 
@@ -41,7 +45,8 @@ python3 -m unittest discover -s tests -v
 `POST /memory/search` · `/memory/add` · `/playbook/get` · `/preference/predict`
 `/receipt/required` · `/scope/request` · `/freeze` · `/why` · `/forget`
 `/calls/today` · `/voice` · `/consolidate` · `/audit/export`
-MCP: `POST /mcp` JSON-RPC `initialize`, `tools/list`, `tools/call`.
+MCP: stdio `python -m sandbox.mcp_stdio` (Codex/Claude — see MCP.md) or
+`POST /mcp` JSON-RPC `initialize`, `tools/list`, `tools/call`.
 Auth: `X-Sandbox-Key: sbx_...` (hashed at rest, shown once).
 
 ## Security model

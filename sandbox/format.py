@@ -16,7 +16,8 @@ def hit_rate_text(hr):
     return f"called {hr['called']} of {hr['of']} ({pct(hr.get('rate'))})"
 
 def format_calls(c):
-    lines = [f"{c.get('time', '07:30')} · {c.get('trust', 'Nothing unusual')}",
+    lines = ([c["db"]] if c.get("db") else []) + [
+             f"{c.get('time', '07:30')} · {c.get('trust', 'Nothing unusual')}",
              f"Hit rate: {hit_rate_text(c.get('hit_rate'))}"]
     labels = {"choose": "Choose", "person": "Person", "decision": "Decide"}
     for item in c.get("calls", []):
@@ -83,7 +84,7 @@ def format_voice(r):
         return format_freeze(r.get("result", {}), frozen=False)
     if action == "why": return format_why(r.get("result", {}))
     if action == "forget": return format_forget(r.get("result", {}))
-    if action == "verdict_reply": return f"Reply noted: {r.get('reply')}. Your reply is the best data."
+    if action == "verdict_reply": return format_reply(r.get("result", {"reply": r.get("reply")}))
     if r.get("readback"): return r["readback"]
     return str(r)
 
@@ -102,3 +103,10 @@ def format_scope(r):
 def format_verdict(v):
     verdict = "Correct — called it." if v.get("correct") else "Wrong — correction noted, taste updated."
     return f"{verdict} Hit rate: {hit_rate_text(v.get('hit_rate'))}."
+
+
+def format_reply(r):
+    if r.get("scored"):
+        verdict = "Correct — called it." if r.get("correct") else "Wrong — correction noted, taste updated."
+        return f"Reply {r.get('reply')}. {verdict} Hit rate: {hit_rate_text(r.get('hit_rate'))}."
+    return f"Reply {r.get('reply')}. {r.get('note', 'noted')}. Hit rate: {hit_rate_text(r.get('hit_rate'))}."

@@ -33,10 +33,15 @@ CREATE TABLE IF NOT EXISTS scope_requests(id TEXT PRIMARY KEY, agent TEXT, layer
 
 class Sandbox:
     def __init__(self, db_path=":memory:"):
+        self.db_path = db_path
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA); self.db.commit()
         self._read_log = []  # (agent, ts) for spike detection
+
+    @property
+    def db_label(self):
+        return "DEMO (throwaway, in-memory)" if self.db_path == ":memory:" else f"REAL playbook ({self.db_path})"
 
     # ---------- audit / state ----------
     def audit(self, actor, action, detail=""):
@@ -132,8 +137,16 @@ class Sandbox:
         return {"event_id": eid, "memory_id": mid}
     def add_rule(self, text):
         return self.add_event("giving", "rule", text, mtype="rule", provenance="told")
-    def forget(self, query):
-        hits = self._search_raw(query, limit=5)
+    def add_correction(self, text):
+        """Highest-value signal: 'no, not that' becomes a strong preference."""
+        return self.add_event("correcting", "correction", text, mtype="preference",
+                              strength=3, provenance="told")
+    def forget(self, query=""):
+        if not query or query == "that":
+            query = self._state("last_used", "") or query
+        exact = [dict(r) for r in self.db.execute(
+            "SELECT * FROM memories WHERE content=? AND deleted=0", (query,))]
+        hits = exact or self._search_raw(query, limit=5)
         if not hits: return {"forgotten": 0, "note": "nothing matched"}
         for h in hits:
             self.db.execute("UPDATE memories SET deleted=1 WHERE id=?", (h["id"],))
@@ -189,6 +202,7 @@ class Sandbox:
         results = self._search_raw(query, layers=want, limit=limit, agent_name=agent["name"])
         self.db.execute("UPDATE agents SET reads=reads+1 WHERE name=?", (agent["name"],)); self.db.commit()
         top = results[0]["content"] if results else "no matching memory"
+        if results: self._set_state("last_used", top)
         self.audit(agent["name"], "memory.search", query)
         return {"results": [{k: r[k] for k in ("id","layer","type","content","strength","provenance","score")} for r in results],
                 "receipt": f"Used: {top}"}
@@ -205,7 +219,9 @@ class Sandbox:
         self.audit(agent["name"], "playbook.get", ",".join(agent["layers"]))
         return {"agent": agent["name"], "scope_layers": agent["layers"], "playbook": out,
                 "receipt": f"Used: scoped playbook ({', '.join(agent['layers'])})"}
-    def why(self, query):
+    def why(self, query=""):
+        if not query or query in ("last choice", "that"):
+            query = self._state("last_used", "") or query
         hits = self._search_raw(query, limit=3)
         if not hits: return {"answer": "No memory explains that yet."}
         h = hits[0]
@@ -255,31 +271,59 @@ class Sandbox:
         return {"deduped": deduped, "contradictions_resolved": contradicted, "preferences_promoted": promoted}
 
     # ---------- preference.predict + hit rate ----------
+    _NEG_WORDS = {"avoids", "avoid", "rejects", "reject", "never", "nah", "hate", "banned", "ban"}
+    def _score_option(self, option, prefs):
+        """Avoid-memories: an option containing the avoided thing is opposed;
+        an option in the same context WITHOUT the avoided thing is supported
+        (it respects the avoidance) — so 'avoids Inter' is For the winner."""
+        opt_tokens = set(tokens(option)); ov = vec(option)
+        positive_tokens = set()
+        for p in prefs:
+            if p["direction"] > 0: positive_tokens |= set(tokens(p["content"]))
+        score = 0.0; supporting = []; opposing = []
+        for p in prefs:
+            ptoks = set(tokens(p["content"]))
+            negated = p["direction"] < 0 or bool(ptoks & self._NEG_WORDS)
+            if negated:
+                distinctive = ptoks - positive_tokens - self._NEG_WORDS
+                bad = distinctive & opt_tokens
+                context = (ptoks & opt_tokens) - distinctive
+                if bad:
+                    score -= (0.25 + 0.2 * len(bad)) * p["strength"]; opposing.append(p["content"])
+                elif context:
+                    score += 0.15 * p["strength"]; supporting.append(p["content"])
+            else:
+                s = cosine(ov, vec(p["content"])) * p["strength"]
+                if s > 0.03: score += s; supporting.append(p["content"])
+        return score, supporting[:3], opposing[:3]
+    def _receipt_check(self, agent, receipt):
+        if receipt: return
+        self.db.execute("UPDATE agents SET receipt_violations=receipt_violations+1 WHERE name=?", (agent["name"],))
+        self.db.commit()
+        v = self.db.execute("SELECT receipt_violations FROM agents WHERE name=?", (agent["name"],)).fetchone()[0]
+        if v >= 3:
+            self.audit("system", "receipt.throttle", agent["name"])
+            raise SandboxError("throttled: agents without receipts lose access (receipt contract)")
     def predict(self, key, options, receipt=True):
         agent = self.auth(key)
         if self.frozen(): return {"ranked": [], "receipt": "Sandbox frozen."}
+        self._receipt_check(agent, receipt)
         prefs = [dict(r) for r in self.db.execute(
             "SELECT * FROM memories WHERE type IN ('preference','rule') AND deleted=0 AND superseded_by IS NULL AND canary_for IS NULL")]
-        prefs = [p for p in prefs if p["layer"] in agent["layers"] or p["layer"] in ("doing","correcting","reacting","giving")]
         ranked = []
         for opt in options:
-            ov = vec(opt); score = 0; supporting = []; opposing = []
-            for p in prefs:
-                s = cosine(ov, vec(p["content"])) * p["strength"] * p["direction"]
-                if s > 0.03: score += s; supporting.append(p["content"])
-                elif s < -0.03: score += s; opposing.append(p["content"])
+            score, supporting, opposing = self._score_option(opt, prefs)
             ranked.append({"option": opt, "score": round(score, 3),
                            "confidence": round(min(0.95, 0.5+abs(score)/2), 2),
-                           "supporting": supporting[:3], "opposing": opposing[:3],
-                           "reasons": []})
+                           "supporting": supporting, "opposing": opposing, "reasons": []})
         ranked.sort(key=lambda x: -x["score"])
         for i, r in enumerate(ranked):
-            # Winner explains with supporting memories; losers with opposing only.
             r["reasons"] = r["supporting"] if i == 0 else r["opposing"]
         pid = uuid.uuid4().hex[:8]
         self.db.execute("INSERT INTO predictions VALUES(?,?,?,?,NULL)",
                         (pid, now(), json.dumps(options), ranked[0]["option"] if ranked else None))
         self.db.commit(); self.audit(agent["name"], "preference.predict", str(options)[:200])
+        if ranked and ranked[0]["reasons"]: self._set_state("last_used", ranked[0]["reasons"][0])
         return {"prediction_id": pid, "ranked": ranked,
                 "receipt": f"Used: {ranked[0]['reasons'][0] if ranked and ranked[0]['reasons'] else 'taste model'}"}
     def verdict(self, prediction_id, chosen):
@@ -306,10 +350,10 @@ class Sandbox:
         if candidates:
             # internal predict without agent key: score directly
             prefs = [dict(r) for r in self.db.execute(
-                "SELECT * FROM memories WHERE type='preference' AND deleted=0 AND superseded_by IS NULL AND canary_for IS NULL")]
+                "SELECT * FROM memories WHERE type IN ('preference','rule') AND deleted=0 AND superseded_by IS NULL AND canary_for IS NULL")]
             best = None
             for opt in candidates:
-                ov = vec(opt); score = sum(cosine(ov, vec(p["content"]))*p["strength"]*p["direction"] for p in prefs)
+                score, _, _ = self._score_option(opt, prefs)
                 conf = min(0.95, 0.5+abs(score)/2)
                 if not best or score > best[1]: best = (opt, score, conf)
             if best and best[2] >= threshold:
@@ -329,8 +373,51 @@ class Sandbox:
         anomalies = self.db.execute(
             "SELECT COUNT(*) c FROM audit WHERE action='anomaly.stop' AND created>?", (now()-86400,)).fetchone()["c"]
         if anomalies: trust = f"{anomalies} anomaly stop(s) — blocked, silence = denied"
+        # Record today's session once so yes/no/later can score it (persisted).
+        import datetime
+        today = datetime.date.today().isoformat()
+        session = self._state("calls_session")
+        decision = next((i for i in items if i["kind"] == "decision"), None)
+        if decision and (not session or session.get("date") != today):
+            pid = uuid.uuid4().hex[:8]
+            self.db.execute("INSERT INTO predictions VALUES(?,?,?,?,NULL)",
+                            (pid, now(), json.dumps([i["text"] for i in items]),
+                             decision.get("recommendation", "yes")))
+            self.db.commit()
+            session = {"date": today, "prediction_id": pid,
+                       "recommendation": decision.get("recommendation", "yes"), "replied": None}
+            self._set_state("calls_session", session)
         return {"time": "07:30", "trust": trust, "hit_rate": hr, "calls": items,
+                "db": self.db_label,
                 "note": "silence below 70% confidence; your reply is the best data"}
+    def reply_calls(self, reply):
+        """Daily Calls reply: yes/no scores the recommendation, later defers.
+        Persisted in predictions, so hit-rate survives restarts."""
+        reply = (reply or "").strip().lower()
+        if reply not in ("yes", "no", "later"):
+            raise SandboxError("reply must be yes, no, or later")
+        session = self._state("calls_session")
+        if not session:
+            return {"reply": reply, "scored": False,
+                    "note": "no Calls session yet today — run calls first",
+                    "hit_rate": self.hit_rate()}
+        if reply == "later":
+            self.audit("user", "calls.reply", "later")
+            return {"reply": reply, "scored": False, "note": "deferred, not scored",
+                    "hit_rate": self.hit_rate()}
+        if session.get("replied"):
+            return {"reply": reply, "scored": False, "note": "already replied today",
+                    "hit_rate": self.hit_rate()}
+        correct = 1 if reply == session.get("recommendation", "yes") else 0
+        self.db.execute("UPDATE predictions SET correct=? WHERE id=?",
+                        (correct, session["prediction_id"])); self.db.commit()
+        session["replied"] = reply; self._set_state("calls_session", session)
+        self.add_event("reacting" if correct else "correcting", "calls_reply",
+                       f"Calls reply {reply} to recommendation {session.get('recommendation')}",
+                       mtype="episode", strength=2)
+        self.audit("user", "calls.reply", reply)
+        return {"reply": reply, "scored": True, "correct": bool(correct),
+                "hit_rate": self.hit_rate()}
 
     def export_audit(self):
         return {"audit": [dict(r) for r in self.db.execute("SELECT * FROM audit ORDER BY id")],

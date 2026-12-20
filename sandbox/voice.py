@@ -14,7 +14,11 @@ def parse(text, sb):
     if "forget that" in t or t.startswith("forget"):
         q = t.replace("forget that", "").replace("forget", "").strip()
         return {"action": "forget", "result": sb.forget(q or "that")}
-    if t in ("yes", "no", "later"): return {"action": "verdict_reply", "reply": t}
+    if t in ("yes", "no", "later"):
+        return {"action": "verdict_reply", "reply": t, "result": sb.reply_calls(t)}
+    if t.startswith(("no, not that", "no not that", "correction:")):
+        sb.add_correction(text.strip())
+        return {"action": "correction", "readback": f"Correction noted: {text.strip()}"}
     if t.startswith(("never ", "always ", "rule:")):
         sb.add_rule(text.strip())
         return {"action": "rule", "readback": f"Stored rule: {text.strip()}"}

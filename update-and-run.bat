@@ -5,7 +5,7 @@ rem ============================================================
 rem  Sandbox updater/launcher. Double-click this file, forever.
 rem  Downloads the latest main from GitHub, extracts it over
 rem  this folder (your local sandbox.db is preserved), then
-rem  runs the demo and The Calls. No git, no manual extracting.
+rem  sets up your REAL playbook and shows The Calls. No git, no extracting.
 rem  One-time setup: save just this one .bat anywhere, e.g.
 rem  Downloads or Desktop, and double-click it.
 rem ============================================================
@@ -49,25 +49,19 @@ rmdir /s /q "%STAGE%" 2>nul
 del "%ZIP%" 2>nul
 
 echo.
-echo Updated. Running demo...
+echo Updated. Setting up your real playbook...
 echo ------------------------------------------------------------
-python demo.py
+python -m sandbox.cli setup
 if errorlevel 1 (
   echo.
-  echo Demo failed. Is Python installed? Get it from https://www.python.org/downloads/
+  echo Failed. Is Python installed? Get it from https://www.python.org/downloads/
   echo During install, tick "Add python.exe to PATH".
   pause
   exit /b 1
 )
 
 echo.
-echo ------------------------------------------------------------
-echo The Calls:
-python -m sandbox.cli seed >nul
-python -m sandbox.cli calls
-
-echo.
 echo Done. Double-click update-and-run.bat any time for the latest version.
-echo Just run without updating: start-sandbox.bat
+echo Just run without updating: start-sandbox.bat  Hotkeys: start-hotkeys.bat
 pause
 endlocal
