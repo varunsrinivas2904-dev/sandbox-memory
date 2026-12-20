@@ -1,0 +1,13 @@
+*.db
+*.sqlite
+*.sqlite3
+__pycache__/
+*.pyc
+.env
+.env.*
+*.key
+*.pem
+*secret*
+credentials*
+.DS_Store
+PROGRESS.md
