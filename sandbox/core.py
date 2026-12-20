@@ -263,14 +263,19 @@ class Sandbox:
         prefs = [p for p in prefs if p["layer"] in agent["layers"] or p["layer"] in ("doing","correcting","reacting","giving")]
         ranked = []
         for opt in options:
-            ov = vec(opt); score = 0; reasons = []
+            ov = vec(opt); score = 0; supporting = []; opposing = []
             for p in prefs:
                 s = cosine(ov, vec(p["content"])) * p["strength"] * p["direction"]
-                if abs(s) > 0.03: score += s; reasons.append(p["content"])
+                if s > 0.03: score += s; supporting.append(p["content"])
+                elif s < -0.03: score += s; opposing.append(p["content"])
             ranked.append({"option": opt, "score": round(score, 3),
                            "confidence": round(min(0.95, 0.5+abs(score)/2), 2),
-                           "reasons": reasons[:3]})
+                           "supporting": supporting[:3], "opposing": opposing[:3],
+                           "reasons": []})
         ranked.sort(key=lambda x: -x["score"])
+        for i, r in enumerate(ranked):
+            # Winner explains with supporting memories; losers with opposing only.
+            r["reasons"] = r["supporting"] if i == 0 else r["opposing"]
         pid = uuid.uuid4().hex[:8]
         self.db.execute("INSERT INTO predictions VALUES(?,?,?,?,NULL)",
                         (pid, now(), json.dumps(options), ranked[0]["option"] if ranked else None))
@@ -288,7 +293,10 @@ class Sandbox:
         return {"correct": bool(correct), "hit_rate": self.hit_rate()}
     def hit_rate(self):
         r = self.db.execute("SELECT COUNT(*) n, COALESCE(SUM(correct),0) c FROM predictions WHERE correct IS NOT NULL").fetchone()
-        return {"called": r["c"], "of": r["n"], "rate": round(r["c"]/r["n"], 2) if r["n"] else None}
+        rate = round(r["c"]/r["n"], 2) if r["n"] else None
+        label = (f"called {r['c']} of {r['n']} ({round(rate*100)}%)" if r["n"]
+                 else "no calls scored yet")
+        return {"called": r["c"], "of": r["n"], "rate": rate, "label": label}
 
     # ---------- The Calls ----------
     def calls(self, candidates=None, threshold=0.7):

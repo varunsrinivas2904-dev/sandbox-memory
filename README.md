@@ -9,9 +9,20 @@ Local-first MVP v1. Python 3.10+ stdlib only. No paid services, no secrets in co
 
 ## Run (one step)
 
+**Windows, no extracting, no git:** save
+[`update-and-run.bat`](https://raw.githubusercontent.com/varunsrinivas2904-dev/sandbox-memory/main/update-and-run.bat)
+once (right-click → Save link as), then double-click it forever. It downloads
+the latest main from GitHub, extracts over itself preserving your local
+`sandbox.db`, and runs the demo + The Calls. `start-sandbox.bat` just runs
+without updating.
+
+Everywhere else:
+
 ```bash
 cd sandbox-memory && python3 demo.py
 ```
+
+Human output by default; add `--json` to demo/CLI for machine output.
 
 Server + CLI:
 

@@ -1,7 +1,9 @@
-import time, unittest
+import io, json, os, time, unittest
+from contextlib import redirect_stdout
 from sandbox.core import Sandbox, ScopeDenied, Frozen, SandboxError
 from sandbox.seed import seed
 from sandbox.voice import parse
+from sandbox import format as fmt
 
 class T(unittest.TestCase):
     def setUp(self):
@@ -54,6 +56,37 @@ class T(unittest.TestCase):
         w = self.sb.create_agent("Writer", ["giving"], 7, mode="write")
         self.sb.add_event("giving", "add", "agent wrote this", source="agent:Writer")
         self.assertEqual(self.sb.rewind()["rewound"], 1)
+    def test_reasons_by_direction(self):
+        p = self.sb.predict(self.key, ["minimal dark blue Archivo clean UI",
+                                       "corporate blue gradient Inter dashboard"])
+        winner, loser = p["ranked"]
+        self.assertTrue(winner["supporting"])
+        self.assertEqual(winner["reasons"], winner["supporting"])
+        # Loser explains itself with opposing/avoid memories only —
+        # no positive taste memories muddling the explanation.
+        self.assertEqual(loser["reasons"], loser["opposing"])
+        self.assertTrue(any("avoids Inter" in r for r in loser["reasons"]))
+        self.assertFalse(any("love minimal" in r for r in loser["reasons"]))
+        human = fmt.format_predict(p)
+        self.assertIn("For:", human); self.assertIn("Against:", human)
+    def test_hit_rate_empty_and_human_calls(self):
+        fresh = Sandbox(":memory:"); seed(fresh)
+        self.assertEqual(fresh.hit_rate()["label"], "no calls scored yet")
+        human = fmt.format_calls(fresh.calls(["minimal dark blue clean design"]))
+        self.assertIn("07:30 · Nothing unusual", human)
+        self.assertIn("Hit rate: no calls scored yet", human)
+        self.assertIn("Choose:", human); self.assertIn("Person:", human); self.assertIn("Decide:", human)
+        self.assertNotIn("null", human); self.assertNotIn("\\u2014", human)
+        self.assertIn("—", human)  # real em dash, not an escape
+    def test_cli_human_and_json(self):
+        os.environ["SANDBOX_DB"] = ":memory:"
+        from sandbox import cli
+        buf = io.StringIO()
+        with redirect_stdout(buf): cli.main(["calls"])
+        self.assertIn("Nothing unusual", buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf): cli.main(["calls", "--json"])
+        self.assertEqual(json.loads(buf.getvalue())["time"], "07:30")
     def test_forget_why_export(self):
         self.assertIn("Because", self.sb.why("Archivo typography")["answer"])
         self.assertGreaterEqual(self.sb.forget("Archivo typography")["forgotten"], 1)
